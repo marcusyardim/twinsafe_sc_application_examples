@@ -1,4 +1,11 @@
 <?xml version="1.0"?>
-<TcSmProject>
-	<Project/>
+<TcSmProject xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.beckhoff.com/schemas/2012/07/TcSmProject" TcSmVersion="1.0" TcVersion="3.1.4026.27">
+	<Project ProjectGUID="{D90F3AD9-0E50-4374-AAC7-939AC63E1C5D}" Target64Bit="true" ShowHideConfigurations="#x6">
+		<Safety>
+			<Project File="speed_monitoring_safety.xti"/>
+		</Safety>
+		<Io>
+			<Device File="Device 1 (EtherCAT).xti" Id="1"/>
+		</Io>
+	</Project>
 </TcSmProject>
