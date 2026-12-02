@@ -1,0 +1,139 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="MAIN" Id="{670e32b5-f35c-4068-a083-a96419d85841}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM MAIN
+VAR
+    // =========================================================================
+    // 1. Linked Process Image Outputs -> TwinSAFE Standard Alias Devices
+    // =========================================================================
+    bSafetyRun          AT %Q* : BOOL := FALSE; // -> Run.sds (TwinSafeGroup1.Run/Stop)
+    bSafetyErrAck       AT %Q* : BOOL := FALSE; // -> ErrorAcknowledgement.sds (TwinSafeGroup1.Err Ack)
+    nDriveSpeed         AT %Q* : DINT := 0;     // -> 1 Analog Input (Standard)_1.sds (Drive_Speed)
+
+    // =========================================================================
+    // 2. Operator & Fault-Injection Controls (Toggle in Online Watch Table)
+    // =========================================================================
+    bEnableSystem              : BOOL := TRUE;  // Master system enable
+    bResetFault                : BOOL := FALSE; // Momentary reset command (auto-clears)
+    bRunMotion                 : BOOL := TRUE;  // Commands drive motion when safety is active
+    nTargetSpeed               : DINT := 15000; // Nominal speed [counts / 100 ms] (Limit: 0..40000)
+
+    // Fault Injection Flags (Section 8.1 Verification Scenarios)
+    bInjectOverspeed           : BOOL := FALSE; // Forces speed to 45000 -> trips FBLimit1 (STO_Drive)
+    bInjectDeviationFault      : BOOL := FALSE; // Freezes encoder -> trips FBCompare1 (>100 for >500ms)
+
+    // =========================================================================
+    // 3. Internal State Machine & Physics Simulation (10 ms PlcTask assumed)
+    // =========================================================================
+    nState                     : INT  := 0;     // 0:Init, 10:AckPulse, 20:Ready, 30:Running, 90:SafeStop
+    tonAckPulse                : TON;           // Generates 200 ms rising-edge pulse for TwinSAFE ErrAck
+    tonStartupDelay            : TON;           // Waits for FSoE / TwinSAFE SC connection startup
+
+    nSimulatedEncoderPos       : UDINT := 0;    // Simulated EL5021-0090 32-bit counter value
+    nSimulatedEncoderSpeed     : DINT  := 0;    // Encoder rate [counts / 100 ms]
+    bAnyFaultInjected          : BOOL  := FALSE;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Evaluate active fault injection
+bAnyFaultInjected := bInjectOverspeed OR bInjectDeviationFault;
+
+// =============================================================================
+// Safety Group Lifecycle State Machine
+// =============================================================================
+CASE nState OF
+    0: // INIT: Enable TwinSAFE group and wait for FSoE/SC startup stabilization
+        bSafetyRun    := bEnableSystem;
+        bSafetyErrAck := FALSE;
+        nDriveSpeed   := 0;
+        tonStartupDelay(IN := bEnableSystem, PT := T#500MS);
+
+        IF tonStartupDelay.Q THEN
+            tonStartupDelay(IN := FALSE);
+            nState := 10;
+        END_IF
+
+    10: // ACK_PULSE: Send clean rising-edge pulse to clear startup/latched safety errors
+        bSafetyRun    := TRUE;
+        bSafetyErrAck := TRUE;
+        tonAckPulse(IN := TRUE, PT := T#200MS);
+
+        IF tonAckPulse.Q THEN
+            bSafetyErrAck := FALSE;
+            bResetFault   := FALSE;
+            tonAckPulse(IN := FALSE);
+            nState := 20;
+        END_IF
+
+    20: // READY: Safety group active, drive at standstill waiting for motion command
+        bSafetyRun  := bEnableSystem;
+        nDriveSpeed := 0;
+
+        IF NOT bEnableSystem THEN
+            nState := 0;
+        ELSIF bResetFault THEN
+            nState := 10;
+        ELSIF bRunMotion THEN
+            nState := 30;
+        END_IF
+
+    30: // RUNNING: Normal speed monitoring or active fault-injection testing
+        bSafetyRun := bEnableSystem;
+
+        IF NOT bEnableSystem THEN
+            nDriveSpeed := 0;
+            nState      := 0;
+        ELSIF bResetFault THEN
+            nDriveSpeed := 0;
+            nState      := 10;
+        ELSIF NOT bRunMotion THEN
+            nDriveSpeed := 0;
+            nState      := 20;
+        ELSIF bInjectOverspeed THEN
+            // Scenario A: Exceeds FBLimit1 max (40000) -> drops STO_Drive & K1_K2
+            nDriveSpeed            := 45000;
+            nSimulatedEncoderSpeed := 45000;
+        ELSIF bInjectDeviationFault THEN
+            // Scenario B: Drive reports 15000 while encoder stalls -> trips FBCompare1 (1oo2)
+            nDriveSpeed            := nTargetSpeed;
+            nSimulatedEncoderSpeed := 0;
+        ELSE
+            // Normal Operation: Drive speed and encoder rate match within 1oo2 tolerance (±100)
+            nDriveSpeed            := nTargetSpeed;
+            nSimulatedEncoderSpeed := nTargetSpeed;
+        END_IF
+
+        // If a fault was injected, transition to SafeStop once user clears the fault condition
+        IF bAnyFaultInjected THEN
+            nState := 90;
+        END_IF
+
+    90: // SAFE_STOP: Latched fault state after trip; requires clearing fault + bResetFault
+        bSafetyRun := bEnableSystem;
+
+        IF bInjectOverspeed THEN
+            nDriveSpeed            := 45000;
+            nSimulatedEncoderSpeed := 45000;
+        ELSIF bInjectDeviationFault THEN
+            nDriveSpeed            := nTargetSpeed;
+            nSimulatedEncoderSpeed := 0;
+        ELSE
+            // Fault condition cleared -> hold drive at zero speed until explicit reset
+            nDriveSpeed            := 0;
+            nSimulatedEncoderSpeed := 0;
+            IF bResetFault THEN
+                nState := 10;
+            END_IF
+        END_IF
+END_CASE
+
+// =============================================================================
+// Simulated EL5021-0090 32-Bit Encoder Counter Integration (10 ms Task Cycle)
+// =============================================================================
+IF nSimulatedEncoderSpeed > 0 THEN
+    // Convert [counts / 100 ms] to [counts / 10 ms scan] with natural 32-bit rollover
+    nSimulatedEncoderPos := nSimulatedEncoderPos + DINT_TO_UDINT(nSimulatedEncoderSpeed / 10);
+END_IF]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<TcSmItem xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.beckhoff.com/schemas/2012/07/TcSmProject" TcSmVersion="1.0" TcVersion="3.1.4026.27" ClassName="CTComPlcObjDef">
+	<Instance TmcHash="{AC434C3B-25D7-4873-9F5C-1791B55844D1}">
+		<Vars VarGrpType="2" AreaNo="1">
+			<Name>PlcTask Outputs</Name>
+			<Var>
+				<Name>MAIN.bSafetyRun</Name>
+				<Comment><![CDATA[ -> Run.sds (TwinSafeGroup1.Run/Stop)]]></Comment>
+				<Type>BOOL</Type>
+			</Var>
+			<Var>
+				<Name>MAIN.bSafetyErrAck</Name>
+				<Comment><![CDATA[ -> ErrorAcknowledgement.sds (TwinSafeGroup1.Err Ack)]]></Comment>
+				<Type>BOOL</Type>
+			</Var>
+			<Var>
+				<Name>MAIN.nDriveSpeed</Name>
+				<Comment><![CDATA[ -> 1 Analog Input (Standard)_1.sds (Drive_Speed)]]></Comment>
+				<Type>DINT</Type>
+			</Var>
+		</Vars>
+	</Instance>
+</TcSmItem>

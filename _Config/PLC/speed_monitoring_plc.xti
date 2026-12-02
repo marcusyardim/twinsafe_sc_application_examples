@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<TcSmItem xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.beckhoff.com/schemas/2012/07/TcSmProject" TcSmVersion="1.0" TcVersion="3.1.4026.27" ClassName="CNestedPlcProjDef">
+	<Project GUID="{A9435C55-48FA-4F82-8D8E-0DC0928C1D71}" Name="speed_monitoring_plc" PrjFilePath="..\..\speed_monitoring_plc\speed_monitoring_plc.plcproj" TmcFilePath="..\..\speed_monitoring_plc\speed_monitoring_plc.tmc" ReloadTmc="true" AmsPort="851" FileArchiveSettings="#x000e" SymbolicMapping="true">
+		<Instance File="speed_monitoring_plc Instance.xti"/>
+	</Project>
+</TcSmItem>
