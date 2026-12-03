@@ -1,8 +1,8 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<safetyApplicationLanguageDiagram Crc="1169192941" dslVersion="1.5.0.0" Id="d2eae3a3-9767-4f30-b0e6-1cc2d3dd490e" absoluteBounds="0, 0, 32.375, 9.25" name="TwinSAFE">
+<safetyApplicationLanguageDiagram Crc="1443881424" dslVersion="1.5.0.0" Id="d2eae3a3-9767-4f30-b0e6-1cc2d3dd490e" absoluteBounds="0, 0, 22.375, 9.25" name="TwinSAFE">
   <safetyApplicationMoniker name="/" />
   <nestedChildShapes>
-    <networkSwimLane Id="b2729ef2-e590-40c7-9dae-3b22de0343a4" absoluteBounds="0, 0, 32.375, 9.2">
+    <networkSwimLane Id="b2729ef2-e590-40c7-9dae-3b22de0343a4" absoluteBounds="0, 0, 22.375, 9.2">
       <networkMoniker name="//Network1" />
       <nestedChildShapes>
         <fBSpeedShape Id="ffc78488-a450-42fe-a7b0-17530f483145" absoluteBounds="2.25, 0.75, 3.35, 2.25">

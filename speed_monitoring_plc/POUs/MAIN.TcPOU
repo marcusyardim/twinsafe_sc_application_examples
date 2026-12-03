@@ -11,11 +11,11 @@ VAR
     nDriveSpeed         AT %Q* : DINT := 0;     // -> 1 Analog Input (Standard)_1.sds (Drive_Speed)
 
     // =========================================================================
-    // 2. Operator & Fault-Injection Controls (Toggle in Online Watch Table)
+    // 2. Operator & Fault-Injection Controls (Bound to VISU_SpeedMonitoring)
     // =========================================================================
-    bEnableSystem              : BOOL := TRUE;  // Master system enable
+    bEnableSystem              : BOOL := FALSE; // Master system enable (safe startup OFF)
     bResetFault                : BOOL := FALSE; // Momentary reset command (auto-clears)
-    bRunMotion                 : BOOL := TRUE;  // Commands drive motion when safety is active
+    bRunMotion                 : BOOL := FALSE; // Commands drive motion when safety is active
     nTargetSpeed               : DINT := 15000; // Nominal speed [counts / 100 ms] (Limit: 0..40000)
 
     // Fault Injection Flags (Section 8.1 Verification Scenarios)
@@ -31,21 +31,23 @@ VAR
 
     nSimulatedEncoderPos       : UDINT := 0;    // Simulated EL5021-0090 32-bit counter value
     nSimulatedEncoderSpeed     : DINT  := 0;    // Encoder rate [counts / 100 ms]
-    bAnyFaultInjected          : BOOL  := FALSE;
-END_VAR
-]]></Declaration>
+    bOverspeedActive           : BOOL  := FALSE;
+    bAnyFaultActive            : BOOL  := FALSE;
+END_VAR]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Evaluate active fault injection
-bAnyFaultInjected := bInjectOverspeed OR bInjectDeviationFault;
+      <ST><![CDATA[// Evaluate active fault conditions (injected faults or slider > 40,000 limit)
+bOverspeedActive := bInjectOverspeed OR (nTargetSpeed > 40000);
+bAnyFaultActive  := bOverspeedActive OR bInjectDeviationFault;
 
 // =============================================================================
 // Safety Group Lifecycle State Machine
 // =============================================================================
 CASE nState OF
-    0: // INIT: Enable TwinSAFE group and wait for FSoE/SC startup stabilization
-        bSafetyRun    := bEnableSystem;
-        bSafetyErrAck := FALSE;
-        nDriveSpeed   := 0;
+    0: // INIT: Safe standstill until System Enable is turned ON
+        bSafetyRun             := bEnableSystem;
+        bSafetyErrAck          := FALSE;
+        nDriveSpeed            := 0;
+        nSimulatedEncoderSpeed := 0;
         tonStartupDelay(IN := bEnableSystem, PT := T#500MS);
 
         IF tonStartupDelay.Q THEN
@@ -53,21 +55,28 @@ CASE nState OF
             nState := 10;
         END_IF
 
-    10: // ACK_PULSE: Send clean rising-edge pulse to clear startup/latched safety errors
-        bSafetyRun    := TRUE;
-        bSafetyErrAck := TRUE;
+    10: // ACK_PULSE: Send clean 200 ms rising-edge pulse to clear startup/latched errors
+        bSafetyRun             := bEnableSystem;
+        bSafetyErrAck          := TRUE;
+        nDriveSpeed            := 0;
+        nSimulatedEncoderSpeed := 0;
         tonAckPulse(IN := TRUE, PT := T#200MS);
 
-        IF tonAckPulse.Q THEN
+        IF NOT bEnableSystem THEN
+            bSafetyErrAck := FALSE;
+            tonAckPulse(IN := FALSE);
+            nState := 0;
+        ELSIF tonAckPulse.Q THEN
             bSafetyErrAck := FALSE;
             bResetFault   := FALSE;
             tonAckPulse(IN := FALSE);
             nState := 20;
         END_IF
 
-    20: // READY: Safety group active, drive at standstill waiting for motion command
-        bSafetyRun  := bEnableSystem;
-        nDriveSpeed := 0;
+    20: // READY: Safety group active, drive and encoder held at zero speed
+        bSafetyRun             := bEnableSystem;
+        nDriveSpeed            := 0;
+        nSimulatedEncoderSpeed := 0;
 
         IF NOT bEnableSystem THEN
             nState := 0;
@@ -81,44 +90,56 @@ CASE nState OF
         bSafetyRun := bEnableSystem;
 
         IF NOT bEnableSystem THEN
-            nDriveSpeed := 0;
-            nState      := 0;
+            nDriveSpeed            := 0;
+            nSimulatedEncoderSpeed := 0;
+            nState                 := 0;
         ELSIF bResetFault THEN
-            nDriveSpeed := 0;
-            nState      := 10;
+            nDriveSpeed            := 0;
+            nSimulatedEncoderSpeed := 0;
+            nState                 := 10;
         ELSIF NOT bRunMotion THEN
-            nDriveSpeed := 0;
-            nState      := 20;
+            nDriveSpeed            := 0;
+            nSimulatedEncoderSpeed := 0;
+            nState                 := 20;
         ELSIF bInjectOverspeed THEN
-            // Scenario A: Exceeds FBLimit1 max (40000) -> drops STO_Drive & K1_K2
+            // Scenario A1: Button-forced overspeed (45,000 > 40,000 limit)
             nDriveSpeed            := 45000;
             nSimulatedEncoderSpeed := 45000;
-        ELSIF bInjectDeviationFault THEN
-            // Scenario B: Drive reports 15000 while encoder stalls -> trips FBCompare1 (1oo2)
-            nDriveSpeed            := nTargetSpeed;
-            nSimulatedEncoderSpeed := 0;
-        ELSE
-            // Normal Operation: Drive speed and encoder rate match within 1oo2 tolerance (±100)
+            nState                 := 90;
+        ELSIF nTargetSpeed > 40000 THEN
+            // Scenario A2: Slider setpoint exceeds 40,000 safe limit
             nDriveSpeed            := nTargetSpeed;
             nSimulatedEncoderSpeed := nTargetSpeed;
-        END_IF
-
-        // If a fault was injected, transition to SafeStop once user clears the fault condition
-        IF bAnyFaultInjected THEN
-            nState := 90;
+            nState                 := 90;
+        ELSIF bInjectDeviationFault THEN
+            // Scenario B: Drive reports target speed while encoder stalls (1oo2 mismatch)
+            nDriveSpeed            := nTargetSpeed;
+            nSimulatedEncoderSpeed := 0;
+            nState                 := 90;
+        ELSE
+            // Normal Operation: Drive speed and encoder rate match within 1oo2 tolerance
+            nDriveSpeed            := nTargetSpeed;
+            nSimulatedEncoderSpeed := nTargetSpeed;
         END_IF
 
     90: // SAFE_STOP: Latched fault state after trip; requires clearing fault + bResetFault
         bSafetyRun := bEnableSystem;
 
-        IF bInjectOverspeed THEN
+        IF NOT bEnableSystem THEN
+            nDriveSpeed            := 0;
+            nSimulatedEncoderSpeed := 0;
+            nState                 := 0;
+        ELSIF bInjectOverspeed THEN
             nDriveSpeed            := 45000;
             nSimulatedEncoderSpeed := 45000;
+        ELSIF nTargetSpeed > 40000 THEN
+            nDriveSpeed            := nTargetSpeed;
+            nSimulatedEncoderSpeed := nTargetSpeed;
         ELSIF bInjectDeviationFault THEN
             nDriveSpeed            := nTargetSpeed;
             nSimulatedEncoderSpeed := 0;
         ELSE
-            // Fault condition cleared -> hold drive at zero speed until explicit reset
+            // Fault condition cleared -> hold drive & encoder at zero until explicit reset
             nDriveSpeed            := 0;
             nSimulatedEncoderSpeed := 0;
             IF bResetFault THEN
